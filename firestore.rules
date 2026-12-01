@@ -1,0 +1,209 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Primitive helpers
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerified() && request.auth.token.email == 'mehedi01395@gmail.com';
+    }
+
+    function isAdmin() {
+      return isBootstrapAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'administrator'
+      );
+    }
+
+    function isPlannerOrAdmin() {
+      return isAdmin() || (
+        isVerified() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'planner'
+      );
+    }
+
+    // Entity validation blueprints
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 254
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120
+        && data.role in ['administrator', 'planner', 'reviewer'];
+    }
+
+    function isValidScenario(data) {
+      return data.keys().hasAll([
+          'id', 'ownerId', 'name', 'presetKey', 'batteryEnabled',
+          'gridCapMultiplier', 'mandatoryJobIds', 'minCompletedJobs',
+          'jobs', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'ownerId', 'name', 'presetKey', 'batteryEnabled',
+          'gridBudgetKwh', 'gridCapMultiplier', 'mandatoryJobIds', 'minCompletedJobs',
+          'jobs', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.ownerId)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 120
+        && data.presetKey in ['A', 'B', 'C', 'custom']
+        && data.batteryEnabled is bool
+        && (!('gridBudgetKwh' in data) || data.gridBudgetKwh == null || (data.gridBudgetKwh is number && data.gridBudgetKwh >= 0))
+        && data.gridCapMultiplier is number && data.gridCapMultiplier > 0 && data.gridCapMultiplier <= 5
+        && data.mandatoryJobIds is list && data.mandatoryJobIds.size() <= 8
+        && (data.mandatoryJobIds.size() == 0 || data.mandatoryJobIds[0] is string)
+        && data.minCompletedJobs is number && data.minCompletedJobs >= 0 && data.minCompletedJobs <= 8
+        && data.jobs is list && data.jobs.size() >= 1 && data.jobs.size() <= 8
+        && data.jobs[0] is map;
+    }
+
+    function isValidRun(data) {
+      return data.keys().hasAll([
+          'id', 'scenarioId', 'ownerId', 'scenarioName',
+          'durationMode', 'modelVersion', 'statusSummary', 'summaryMetrics', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'scenarioId', 'ownerId', 'scenarioName',
+          'durationMode', 'modelVersion', 'statusSummary', 'summaryMetrics', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.scenarioId)
+        && isValidId(data.ownerId)
+        && data.scenarioName is string && data.scenarioName.size() >= 1 && data.scenarioName.size() <= 120
+        && data.durationMode in ['nominal', 'ai_raw', 'ai_buffered']
+        && data.modelVersion is string && data.modelVersion.size() >= 1 && data.modelVersion.size() <= 64
+        && data.statusSummary is string && data.statusSummary.size() >= 1 && data.statusSummary.size() <= 64
+        && data.summaryMetrics is map;
+    }
+
+    function isValidReview(data) {
+      return data.keys().hasAll([
+          'id', 'runId', 'ownerId', 'reviewerEmail',
+          'selectedAlternative', 'decision', 'rationale',
+          'advisoryOnlyConfirmed', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'runId', 'ownerId', 'reviewerEmail',
+          'selectedAlternative', 'decision', 'rationale',
+          'advisoryOnlyConfirmed', 'createdAt'
+        ])
+        && isValidId(data.id)
+        && isValidId(data.runId)
+        && isValidId(data.ownerId)
+        && data.reviewerEmail is string && data.reviewerEmail.size() >= 3 && data.reviewerEmail.size() <= 254
+        && data.selectedAlternative in ['cost', 'deadline', 'production', 'baseline']
+        && data.decision in ['approved', 'rejected']
+        && data.rationale is string && data.rationale.size() >= 1 && data.rationale.size() <= 1000
+        && data.advisoryOnlyConfirmed == true;
+    }
+
+    // Users collection (PII isolated to owner or admin)
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isBootstrapAdmin();
+      allow create: if isVerified()
+        && isValidId(userId)
+        && request.auth.uid == userId
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && (incoming().role == 'reviewer' || (isBootstrapAdmin() && incoming().role == 'administrator'))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // Saved production & energy scenarios
+    match /scenarios/{scenarioId} {
+      allow get: if isSignedIn() && isValidId(scenarioId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isPlannerOrAdmin()
+        && isValidId(scenarioId)
+        && isValidScenario(incoming())
+        && incoming().id == scenarioId
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isPlannerOrAdmin()
+        && isValidId(scenarioId)
+        && isValidScenario(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().id == existing().id
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'presetKey', 'batteryEnabled', 'gridBudgetKwh',
+          'gridCapMultiplier', 'mandatoryJobIds', 'minCompletedJobs',
+          'jobs', 'updatedAt'
+        ]);
+      allow delete: if isPlannerOrAdmin()
+        && isValidId(scenarioId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Immutable planning run snapshots
+    match /runs/{runId} {
+      allow get: if isSignedIn() && isValidId(runId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isPlannerOrAdmin()
+        && isValidId(runId)
+        && isValidRun(incoming())
+        && incoming().id == runId
+        && incoming().ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/scenarios/$(incoming().scenarioId))
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(runId);
+    }
+
+    // Immutable advisory-only review decisions
+    match /reviews/{reviewId} {
+      allow get: if isSignedIn() && isValidId(reviewId) && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isBootstrapAdmin());
+      allow create: if isPlannerOrAdmin()
+        && isValidId(reviewId)
+        && isValidReview(incoming())
+        && incoming().id == reviewId
+        && incoming().ownerId == request.auth.uid
+        && exists(/databases/$(database)/documents/runs/$(incoming().runId))
+        && incoming().createdAt == request.time;
+      allow update: if false;
+      allow delete: if false;
+    }
+  }
+}

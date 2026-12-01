@@ -1,0 +1,122 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user account and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "role": { "type": "string", "enum": ["administrator", "planner", "reviewer"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "ScenarioConfig": {
+      "title": "ScenarioConfig",
+      "description": "Saved factory production and energy scenario assumptions.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "presetKey": { "type": "string", "enum": ["A", "B", "C", "custom"] },
+        "batteryEnabled": { "type": "boolean" },
+        "gridBudgetKwh": { "type": "number" },
+        "gridCapMultiplier": { "type": "number" },
+        "mandatoryJobIds": { "type": "array" },
+        "minCompletedJobs": { "type": "number" },
+        "jobs": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "ownerId",
+        "name",
+        "presetKey",
+        "batteryEnabled",
+        "gridCapMultiplier",
+        "mandatoryJobIds",
+        "minCompletedJobs",
+        "jobs",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PlanningRun": {
+      "title": "PlanningRun",
+      "description": "Immutable snapshot of a scenario optimization run, model version, solver statuses, and metrics.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scenarioId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "scenarioName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "durationMode": { "type": "string", "enum": ["nominal", "ai_raw", "ai_buffered"] },
+        "modelVersion": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "statusSummary": { "type": "string", "minLength": 1, "maxLength": 64 },
+        "summaryMetrics": { "type": "object" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "scenarioId",
+        "ownerId",
+        "scenarioName",
+        "durationMode",
+        "modelVersion",
+        "statusSummary",
+        "summaryMetrics",
+        "createdAt"
+      ]
+    },
+    "ReviewDecision": {
+      "title": "ReviewDecision",
+      "description": "Advisory human review record approving or rejecting a recommended plan (no equipment commands).",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "runId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "ownerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "reviewerEmail": { "type": "string", "minLength": 3, "maxLength": 254 },
+        "selectedAlternative": { "type": "string", "enum": ["cost", "deadline", "production", "baseline"] },
+        "decision": { "type": "string", "enum": ["approved", "rejected"] },
+        "rationale": { "type": "string", "minLength": 1, "maxLength": 1000 },
+        "advisoryOnlyConfirmed": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "runId",
+        "ownerId",
+        "reviewerEmail",
+        "selectedAlternative",
+        "decision",
+        "rationale",
+        "advisoryOnlyConfirmed",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles and RBAC roles (administrator, planner, reviewer)."
+    },
+    "/scenarios/{scenarioId}": {
+      "schema": { "$ref": "#/entities/ScenarioConfig" },
+      "description": "Saved factory job and resource scenario configurations."
+    },
+    "/runs/{runId}": {
+      "schema": { "$ref": "#/entities/PlanningRun" },
+      "description": "Immutable optimization run snapshots."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/ReviewDecision" },
+      "description": "Advisory-only human review decisions linked to planning runs."
+    }
+  }
+}

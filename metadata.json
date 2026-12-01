@@ -1,0 +1,6 @@
+{
+  "name": "PowerFlex",
+  "description": "Production-aware factory power resilience, AI duration estimation, and constraint-based scheduling decision support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
